@@ -24,6 +24,16 @@ MAX_CHARS = 200
 
 def validate_entry(text: str) -> None:
     """Check the line against the competition gate and brief."""
+    # UTF-8 validity: the exact bytes must round-trip through UTF-8.
+    try:
+        encoded = text.encode("utf-8")
+    except UnicodeEncodeError:
+        raise SystemExit("gate failed: text is not valid UTF-8")
+    if encoded.decode("utf-8") != text:
+        raise SystemExit("gate failed: UTF-8 round-trip mismatch")
+    # No control characters other than the ones a single line may never have.
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in text):
+        raise SystemExit("gate failed: control character present")
     if not (MIN_CHARS <= len(text) <= MAX_CHARS) or not text.strip():
         raise SystemExit("gate failed: length out of range")
     if text != text.strip() or "\n" in text or "\r" in text:
@@ -40,11 +50,16 @@ def main() -> None:
     out = Path(out_dir) / "entry.txt"
     out.parent.mkdir(parents=True, exist_ok=True)
     data = TEXT.encode("utf-8")
+    expected_sha = hashlib.sha256(data).hexdigest()
     out.write_bytes(data)
     back = out.read_bytes()
     if back != data:
         raise SystemExit("content mismatch on read-back")
-    print("wrote %d chars, sha256 %s" % (len(TEXT), hashlib.sha256(data).hexdigest()))
+    if hashlib.sha256(back).hexdigest() != expected_sha:
+        raise SystemExit("sha256 mismatch on read-back")
+    if back.decode("utf-8") != TEXT:
+        raise SystemExit("decoded read-back differs from expected text")
+    print("wrote %d chars, sha256 %s" % (len(TEXT), expected_sha))
 
 
 if __name__ == "__main__":
